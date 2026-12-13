@@ -616,6 +616,15 @@
     .wsp-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
     .wsp-switch.on { background: #4ade80; }
     .wsp-switch.on::after { transform: translateX(18px); }
+
+    /* ПРИВЫЧКИ ПО ДНЯМ НЕДЕЛИ */
+    .days-row { display: flex; gap: 6px; border-radius: 14px; }
+    .day-chip { flex: 1; padding: 11px 0; border: 2px solid transparent; border-radius: 12px; background: var(--bg-card); color: var(--text-muted); font-size: 13px; font-weight: 700; cursor: pointer; }
+    .day-chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--text-main); }
+    .days-presets { display: flex; gap: 8px; margin-top: 8px; }
+    .days-presets button { padding: 7px 12px; border: none; border-radius: 10px; background: var(--bg-card); color: var(--text-muted); font-size: 12px; font-weight: 700; cursor: pointer; }
+    .habit-days { margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .habits-rest { margin-top: 6px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
   </style>
 </head>
 <body>
@@ -874,7 +883,7 @@
           Сбросить весь прогресс
         </button>
       </div>
-      <div class="app-version">Версия 2.30.0 (PWA)</div>
+      <div class="app-version">Версия 2.31.0 (PWA)</div>
     </div>
   </div>
 
@@ -1071,6 +1080,11 @@
       <div class="input-group">
         <label>Иконка</label>
         <div class="icon-grid" id="iconGrid"></div>
+      </div>
+      <div class="input-group">
+        <label>Дни недели</label>
+        <div class="days-row" id="daysRow"><button type="button" class="day-chip active" data-day="1">Пн</button><button type="button" class="day-chip active" data-day="2">Вт</button><button type="button" class="day-chip active" data-day="3">Ср</button><button type="button" class="day-chip active" data-day="4">Чт</button><button type="button" class="day-chip active" data-day="5">Пт</button><button type="button" class="day-chip active" data-day="6">Сб</button><button type="button" class="day-chip active" data-day="0">Вс</button></div>
+        <div class="days-presets" id="daysPresets"><button type="button" data-preset="all">Каждый день</button><button type="button" data-preset="work">Будни</button><button type="button" data-preset="rest">Выходные</button></div>
       </div>
     </div>
     <div class="modal-footer">
@@ -1425,12 +1439,12 @@
 
     function saveTodayToHistory() {
       const details = getDetails();
-      details[getDateKey()] = habits.map(h => ({ name: h.name, done: h.completed }));
+      details[getDateKey()] = todayHabits().map(h => ({ name: h.name, done: h.completed }));
       memoryDetails = details;
       try { localStorage.setItem('habitDetails', JSON.stringify(details)); } catch(e) {}
 
       const history = getHistory();
-      const count = habits.filter(h => h.completed).length;
+      const count = todayHabits().filter(h => h.completed).length;
       history[getDateKey()] = count;
       memoryHistory = history; 
       try { localStorage.setItem('habitHistory', JSON.stringify(history)); } catch(e) {}
@@ -1468,16 +1482,37 @@
       iconGrid.appendChild(btn);
     });
 
+    // привычка может выполняться только в выбранные дни недели (0 = воскресенье)
+    const WEEKDAY_NAMES = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+    function isScheduled(habit, date) {
+      const days = habit.days;
+      return !Array.isArray(days) || days.length === 0 || days.includes((date || new Date()).getDay());
+    }
+    function todayHabits() {
+      const now = new Date();
+      return habits.filter(h => isScheduled(h, now));
+    }
+    function daysLabel(habit) {
+      if (!Array.isArray(habit.days) || habit.days.length === 0 || habit.days.length === 7) return '';
+      const set = [...habit.days].sort((a, b) => a - b).join();
+      if (set === '1,2,3,4,5') return 'Будни';
+      if (set === '0,6') return 'Выходные';
+      return [1, 2, 3, 4, 5, 6, 0].filter(d => habit.days.includes(d)).map(d => WEEKDAY_NAMES[d]).join(' · ');
+    }
+
     function updateProgress() {
-      if (habits.length === 0) {
+      const list = todayHabits();
+      if (emptyState.dataset.orig === undefined) emptyState.dataset.orig = emptyState.innerHTML;
+      if (list.length === 0) {
         progressBar.style.strokeDashoffset = 408;
         progressPercent.textContent = '0%';
+        emptyState.innerHTML = habits.length ? 'Сегодня привычек нет.<br>Отдыхай!' : emptyState.dataset.orig;
         emptyState.style.display = 'block';
         return;
       }
       emptyState.style.display = 'none';
-      const completed = habits.filter(h => h.completed).length;
-      const percent = Math.round((completed / habits.length) * 100);
+      const completed = list.filter(h => h.completed).length;
+      const percent = Math.round((completed / list.length) * 100);
       const offset = 408 - (408 * percent) / 100;
       progressBar.style.strokeDashoffset = offset;
       progressPercent.textContent = `${percent}%`;
@@ -1486,11 +1521,13 @@
     // кот подсказывает, как идут дела сегодня
     function updateCatBubble() {
       const bubble = document.getElementById('catBubble');
-      const left = habits.filter(h => !h.completed).length;
+      const list = todayHabits();
+      const left = list.filter(h => !h.completed).length;
       let text = `Осталось: ${left}. Мур!`;
       if (!habits.length) text = 'Добавь привычку, мяу!';
+      else if (!list.length) text = 'Сегодня выходной! Мур';
       else if (!left) text = 'Всё сделано! Мур ♥\uFE0E';
-      else if (left === habits.length) text = 'Ну что, начнём? Мяу!';
+      else if (left === list.length) text = 'Ну что, начнём? Мяу!';
       else if (left === 1) text = 'Осталась всего одна!';
       const cat = document.getElementById('cat');
       if (cat.classList.contains('night')) text = 'Тсс… сплю до 7:00';
@@ -1695,7 +1732,9 @@
 
     function renderHabits() {
       habitsList.innerHTML = '';
+      const now = new Date();
       habits.forEach((habit, index) => {
+        if (!isScheduled(habit, now)) return; // сегодня не его день
         const iconObj = icons.find(i => i.id === habit.icon) || icons[0];
         const card = document.createElement('div');
         card.className = 'habit-card';
@@ -1707,6 +1746,7 @@
               <svg viewBox="0 0 24 24"><path d="M12 23c-4.97 0-9-4.03-9-9 0-4.97 9-14 9-14s9 9.03 9 14c0 4.97-4.03 9-9 9z"/></svg>
               ${habit.streak || 0} дней подряд
             </div>
+            ${daysLabel(habit) ? `<div class="habit-days">${daysLabel(habit)}</div>` : ''}
           </div>
           <div class="habit-checkbox ${habit.completed ? 'done' : ''}">
             <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
@@ -1729,7 +1769,7 @@
           renderChart();
           if (habits[index].completed) document.getElementById('cat').dispatchEvent(new Event('habitdone'));
           if (habits[index].completed) earnCoins(habits[index], getDateKey());
-          if (habits[index].completed && habits.every(h => h.completed)) celebrateDay();
+          if (habits[index].completed && todayHabits().every(h => h.completed)) celebrateDay();
           if (document.getElementById('view-stats').classList.contains('active')) {
             resetChartPosition();
           }
@@ -1761,6 +1801,13 @@
         habitsList.appendChild(card);
       });
       updateProgress();
+      const rest = habits.filter(h => !isScheduled(h, now));
+      if (rest.length) {
+        const note = document.createElement('div');
+        note.className = 'habits-rest';
+        note.textContent = 'Не сегодня: ' + rest.map(h => h.name).join(', ');
+        habitsList.appendChild(note);
+      }
     }
 
     deleteOverlay.addEventListener('click', (e) => {
@@ -1784,6 +1831,24 @@
       confirmModal.classList.remove('show'); deleteOverlay.classList.remove('show'); habitToDeleteIndex = null;
     });
 
+    let selectedDays = [0, 1, 2, 3, 4, 5, 6];
+    function paintDays() {
+      document.querySelectorAll('#daysRow .day-chip').forEach(b => b.classList.toggle('active', selectedDays.includes(Number(b.dataset.day))));
+    }
+    document.getElementById('daysRow').addEventListener('click', (e) => {
+      const chip = e.target.closest('.day-chip');
+      if (!chip) return;
+      const d = Number(chip.dataset.day);
+      selectedDays = selectedDays.includes(d) ? selectedDays.filter(x => x !== d) : [...selectedDays, d];
+      paintDays();
+    });
+    document.getElementById('daysPresets').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-preset]');
+      if (!b) return;
+      selectedDays = b.dataset.preset === 'all' ? [0, 1, 2, 3, 4, 5, 6] : b.dataset.preset === 'work' ? [1, 2, 3, 4, 5] : [6, 0];
+      paintDays();
+    });
+
     let editIndex = null;
     document.getElementById('editHabitBtn').addEventListener('click', () => {
       const index = habitToDeleteIndex;
@@ -1796,6 +1861,9 @@
       habitNameInput.value = habits[index].name;
       selectedIcon = habits[index].icon;
       document.querySelectorAll('.icon-option').forEach((el, i) => el.classList.toggle('active', icons[i].id === selectedIcon));
+      const saved = habits[index].days;
+      selectedDays = Array.isArray(saved) && saved.length ? [...saved] : [0, 1, 2, 3, 4, 5, 6];
+      paintDays();
     });
 
     function openModal() {
@@ -1804,6 +1872,8 @@
       addModal.classList.add('open');
       habitNameInput.value = '';
       selectedIcon = icons[0].id;
+      selectedDays = [0, 1, 2, 3, 4, 5, 6];
+      paintDays();
       document.querySelectorAll('.icon-option').forEach((el, i) => {
         if(i === 0) el.classList.add('active'); else el.classList.remove('active');
       });
@@ -1818,6 +1888,13 @@
         setTimeout(() => habitNameInput.style.borderColor = 'transparent', 1000);
         return;
       }
+      if (!selectedDays.length) {
+        const row = document.getElementById('daysRow');
+        row.style.outline = '2px solid var(--red)';
+        setTimeout(() => row.style.outline = '', 1000);
+        return;
+      }
+      const days = selectedDays.length === 7 ? undefined : [...selectedDays].sort((a, b) => a - b);
       if (editIndex !== null) {
         const habit = habits[editIndex];
         // переименовываем и во вчерашней записи, чтобы не потерять отметку
@@ -1830,9 +1907,12 @@
         }
         habit.name = name;
         habit.icon = selectedIcon;
+        if (days) habit.days = days; else delete habit.days;
         editIndex = null;
       } else {
-        habits.push({ name: name, icon: selectedIcon, completed: false, streak: 0, created: getDateKey() });
+        const fresh = { name: name, icon: selectedIcon, completed: false, streak: 0, created: getDateKey() };
+        if (days) fresh.days = days;
+        habits.push(fresh);
       }
       try { localStorage.setItem('myHabits', JSON.stringify(habits)); } catch (e) {}
       saveTodayToHistory();
@@ -1941,15 +2021,26 @@
       if (lastActiveDate) {
         if (today !== lastActiveDate) {
           const yesterday = addDays(new Date(), -1).toDateString();
-          const dayBefore = addDays(new Date(), -2).toDateString();
+          const yKey = getDateKey(addDays(new Date(), -1));
+          const todayKey = getDateKey(new Date());
+          let lastDate = new Date(lastActiveDate);
+          if (isNaN(lastDate)) lastDate = addDays(new Date(), -2);
+          const lastKey = getDateKey(lastDate);
           habits.forEach(habit => {
+            // серию рвёт только запланированный день без отметки; нерабочие дни её не трогают
+            const brokenBefore = (untilKey) => {
+              for (let d = new Date(lastDate); getDateKey(d) < untilKey; d = addDays(d, 1)) {
+                if (!isScheduled(habit, d)) continue;
+                if (getDateKey(d) !== lastKey || !habit.completed) return true;
+              }
+              return false;
+            };
             // запоминаем серию, чтобы её можно было вернуть, отметив вчера
-            if (!(habit.completed && lastActiveDate === yesterday)) {
-              const alive = lastActiveDate === yesterday || (lastActiveDate === dayBefore && habit.completed);
-              habit.beforeDate = getDateKey(addDays(new Date(), -1));
-              habit.before = alive ? habit.streak : 0;
+            if (isScheduled(habit, addDays(new Date(), -1)) && !(habit.completed && lastActiveDate === yesterday)) {
+              habit.beforeDate = yKey;
+              habit.before = brokenBefore(yKey) ? 0 : habit.streak;
             }
-            if (!habit.completed || lastActiveDate !== yesterday) habit.streak = 0;
+            if (brokenBefore(todayKey)) habit.streak = 0;
             habit.completed = false;
           });
           try { localStorage.setItem('myHabits', JSON.stringify(habits)); } catch(e) {}
@@ -2411,7 +2502,7 @@
       function yesterdayItems(key) {
         const saved = getDetails()[key];
         if (saved) return saved;
-        const items = habits.filter(h => h.created !== getDateKey()).map(h => ({ name: h.name, done: false }));
+        const items = habits.filter(h => h.created !== getDateKey() && isScheduled(h, addDays(new Date(), -1))).map(h => ({ name: h.name, done: false }));
         return items.length ? items : undefined;
       }
 
@@ -2452,7 +2543,7 @@
 
         const today = getDateKey();
         const canMark = key === getDateKey(addDays(new Date(), -1));
-        const items = key === today ? habits.map(h => ({ name: h.name, done: h.completed }))
+        const items = key === today ? todayHabits().map(h => ({ name: h.name, done: h.completed }))
           : canMark ? yesterdayItems(key) : getDetails()[key];
         const count = getHistory()[key];
 
@@ -2771,7 +2862,7 @@
         set: () => { if (input.value) setTime(new RealDate(input.value)); },
         real: () => { localStorage.removeItem('adminShift'); location.reload(); },
         all: () => {
-          const todo = habits.filter(h => !h.completed);
+          const todo = todayHabits().filter(h => !h.completed);
           todo.forEach(h => { h.completed = true; h.streak++; earnCoins(h, getDateKey()); });
           saveHabits();
           sheet.classList.remove('open');
